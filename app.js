@@ -54,8 +54,9 @@ function parseCSV(t) {
 function init() {
   const url = localStorage.fw_url || CFG.url, key = localStorage.fw_key || CFG.key;
   if (!/^https?:\/\//.test(url) || /^YOUR_/.test(key)) return showConfig();
+  if (typeof supabase === 'undefined') return window.__ctFail('The Supabase library did not load (cdn.jsdelivr.net is blocked or offline).');
   sb = supabase.createClient(url, key);
-  sb.auth.getSession().then(({ data }) => data.session ? start(data.session.user) : showLogin());
+  sb.auth.getSession().then(({ data }) => data.session ? start(data.session.user) : showLogin()).catch(e => { window.__ctFail && window.__ctFail('Startup failed: ' + (e && e.message || e)); });
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') showLogin(); });
 }
 function showConfig() {
@@ -987,3 +988,5 @@ function setupNew() {
   $('#aab').onclick = async () => { const { error } = await sb.from('activities').insert({ code: $('#ac').value.trim(), item_id: +$('#ai').value, uom: $('#au').value }); error ? msg(errText(error)) : reload(); };
 }
 
+
+init();
