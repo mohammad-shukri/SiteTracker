@@ -17,6 +17,13 @@
 <div id="toast" class="toast hide"></div>
 <dialog id="dlg"></dialog>
 <noscript>Construction Tracker needs JavaScript.</noscript>
+<script>
+/* show startup problems on screen instead of a blank page */
+window.addEventListener('error', function (e) {
+  var a = document.getElementById('app');
+  if (a && !a.innerHTML.trim()) a.innerHTML = '<div style="font:14px sans-serif;padding:20px;max-width:640px;margin:30px auto;background:#fff3f3;border:1px solid #e0a0a0;border-radius:10px"><b>Construction Tracker could not start.</b><br><br>' + String(e.message || e.target && (e.target.src || e.target.href) || 'unknown error').replace(/</g, '&lt;') + '<br><br>Check that css/, js/ and icons/ folders were uploaded next to index.html, and that js/config.js has no typo.</div>';
+}, true);
+</script>
 <script src="js/config.js"></script>
 <script src="js/app.js"></script>
 <script>

@@ -1,5 +1,5 @@
 "use strict";
-const CFG = window.CFG;
+const CFG = window.CFG || { url: "", key: "" };
 /* (never put the secret / service_role key here) */
 
 const $ = (s, r = document) => r.querySelector(s);
