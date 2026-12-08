@@ -7,9 +7,9 @@
 <meta name="description" content="Construction Tracker – site progress by location, activity and step">
 <meta name="theme-color" content="#1f5fbf">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -21,11 +21,11 @@
 /* show startup problems on screen instead of a blank page */
 window.addEventListener('error', function (e) {
   var a = document.getElementById('app');
-  if (a && !a.innerHTML.trim()) a.innerHTML = '<div style="font:14px sans-serif;padding:20px;max-width:640px;margin:30px auto;background:#fff3f3;border:1px solid #e0a0a0;border-radius:10px"><b>Construction Tracker could not start.</b><br><br>' + String(e.message || e.target && (e.target.src || e.target.href) || 'unknown error').replace(/</g, '&lt;') + '<br><br>Check that css/, js/ and icons/ folders were uploaded next to index.html, and that js/config.js has no typo.</div>';
+  if (a && !a.innerHTML.trim()) a.innerHTML = '<div style="font:14px sans-serif;padding:20px;max-width:640px;margin:30px auto;background:#fff3f3;border:1px solid #e0a0a0;border-radius:10px"><b>Construction Tracker could not start.</b><br><br>' + String(e.message || e.target && (e.target.src || e.target.href) || 'unknown error').replace(/</g, '&lt;') + '<br><br>Check that css/, js/ and icons/ folders were uploaded next to index.html, and that config.js has no typo.</div>';
 }, true);
 </script>
-<script src="js/config.js"></script>
-<script src="js/app.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
