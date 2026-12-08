@@ -159,8 +159,8 @@ const FILTERS = [
   { k: 'project', label: 'Project', col: 'plot_name' }, { k: 'trade', label: 'Trade', col: 'trade' },
   { k: 'activity', label: 'Activity', col: 'activity' }, { k: 'step', label: 'Step', col: 'step_code' },
   { k: 'building', label: 'Building', col: 'building' }, { k: 'level', label: 'Level', col: 'level' },
-  { k: 'location', label: 'Flat / Location', col: 'location' },
-  { k: 'unit', label: 'Type (CA, 1BR…)', col: 'unit_type' }];
+  { k: 'unit', label: 'Type (CA, 1BR…)', col: 'unit_type' },
+  { k: 'location', label: 'Flat / Location', col: 'location' }];
 const VIEWKEYS = {
   v_tracker: ['project', 'trade', 'activity', 'step', 'building', 'level', 'location', 'unit'],
   v_flat_activity: ['project', 'trade', 'activity', 'building', 'level', 'location', 'unit'],
@@ -207,7 +207,7 @@ function options(k) {
   switch (k) {
     case 'project': return META.projects.map(p => ({ v: p.name, t: p.name }));
     case 'trade': return META.trades.filter(t => canViewTrade(t.id)).map(t => ({ v: t.name, t: t.name }));
-    case 'activity': return META.activities.filter(a => !F.trade.size || F.trade.has(a.trade)).map(a => ({ v: a.code, t: a.code }));
+    case 'activity': return META.activities.filter(a => !F.trade.size || F.trade.has(a.trade)).map(a => ({ v: a.code, t: a.code + (a.description ? ' – ' + a.description : '') }));
     case 'step': return META.steps.map(s => ({ v: s.code, t: s.code + ' – ' + s.name }));
     case 'building': return uniq(poolLocs('building').map(l => l.building)).sort(natural).map(v => ({ v, t: v }));
     case 'level': return uniq(poolLocs('level').map(l => l.level)).sort(natural).map(v => ({ v, t: levelLabel(v) }));

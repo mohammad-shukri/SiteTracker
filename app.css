@@ -27,6 +27,7 @@ main{padding:12px 14px 90px;max-width:1500px;margin:0 auto}
 .ms>button{display:flex;gap:6px;align-items:center;max-width:190px;overflow:hidden;white-space:nowrap}
 .ms>button.act{background:var(--pri2);border-color:var(--pri);color:var(--pri)}
 .ms .panel{position:absolute;z-index:30;top:40px;left:0;width:270px;max-height:360px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);display:flex;flex-direction:column}
+.ms[data-k="activity"] .panel{width:420px;max-width:92vw}
 .ms .panel .top{padding:8px;display:flex;gap:6px;border-bottom:1px solid var(--line)}
 .ms .panel .top input{min-width:0}
 .ms .panel .list{overflow:auto;padding:4px 0}
