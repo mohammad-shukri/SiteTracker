@@ -135,8 +135,8 @@ const canEditTrade = id => isAdmin() || (PROFILE.role === 'editor' && !!MYTRADES
 const canApproveTrade = id => isAdmin() || !!MYTRADES[id]?.can_approve;
 
 /* ================= shell and tabs ================= */
-const TABS = [['tracker', 'Tracker'], ['matrix', 'Matrix'], ['io', 'Import / Export'], ['setup', 'Setup']];
-let TAB = 'tracker';
+const TABS = [['matrix', 'Matrix'], ['tracker', 'Tracker'], ['io', 'Import / Export'], ['setup', 'Setup']];
+let TAB = 'matrix', FIRST = true;   // FIRST: the Matrix loads by itself when the app opens; later visits wait for Show
 function shell() {
   const tabs = TABS.filter(t => !['setup', 'io'].includes(t[0]) || isAdmin());
   $('#app').innerHTML = `<header><span class="brand">🏗 Construction Tracker</span><nav>${tabs.map(t => `<button data-t="${t[0]}">${t[1]}</button>`).join('')}</nav><span class="sp"></span>
@@ -145,7 +145,7 @@ function shell() {
   <main><div id="fb"></div><div id="view"></div></main>`;
   $$('[data-t]').forEach(b => b.onclick = () => setTab(b.dataset.t));
   $('#lo').onclick = async () => { try { const r = await navigator.serviceWorker?.getRegistration(), sub = await r?.pushManager.getSubscription(); if (sub) await sb.rpc('remove_push_subscription', { p_endpoint: sub.endpoint }); } catch (e) { } sb.auth.signOut(); };
-  renderFilters(); setTab('tracker'); setupPush();
+  renderFilters(); FIRST = true; setTab('matrix'); setupPush();
 }
 /* ---- push notifications (this device) ---- */
 const u8 = b64 => { const p = '='.repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
@@ -169,7 +169,7 @@ async function setupPush() {
   };
 }
 function setTab(t) {
-  TAB = t; if (t === 'matrix') MXGO = false; $$('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  TAB = t; if (t === 'matrix') MXGO = FIRST; FIRST = false; $$('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('#fb').classList.toggle('hide', t === 'io' || t === 'setup');
   refresh();
 }
@@ -723,7 +723,7 @@ function drawMatrix() {
   const avg = arr => { const v = arr.filter(x => x != null); return v.length ? v.reduce((t, x) => t + x, 0) / v.length : null; };
   const pc = (n, d) => d ? Math.round(n / d * 100) + '%' : '', C = MXUNIT === 'count', D = MXUNIT === 'dates', Q = MXUNIT === 'qty', dfm = x => x ? new Date(x + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-') : '', qf = x => fmt(x, Math.abs(x) >= 100 ? 0 : 1);
   const cell = (c, cls) => { if (D) return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${c.dn ? MXC.done : c.ds ? MXC.part : c.dd ? MXC.zero : MXC.none}">${c.ds || c.df ? `<span class="dt">${dfm(c.ds) || '…'}</span>${c.dn && c.df ? `<span class="dt">${dfm(c.df)}</span>` : ''}` : ''}</td>`;
-    const hv = C ? (c.d ? c.n / c.d * 100 : null) : Q ? (c.tot ? null : c.qd ? c.qn / c.qd * 100 : null) : c.v, t = C ? (c.d ? c.n + '/' + c.d + ' <small class="pcs">' + pc(c.n, c.d) + '</small>' : '') : Q ? (c.tot || !c.qd ? '' : qf(c.qn) + ' / ' + qf(c.qd)) : (c.v == null ? '' : fmt(c.v, 0));
+    const hv = C ? (c.d ? c.n / c.d * 100 : null) : Q ? (c.tot ? null : c.qd ? c.qn / c.qd * 100 : null) : c.v, t = C ? (c.d ? c.n + '/' + c.d + ' <small class="pcs">' + pc(c.n, c.d) + '</small>' : '') : Q ? (c.tot || !c.qd ? '' : qf(c.qn) + ' / ' + qf(c.qd)) : (c.v == null ? '' : fmt(c.v, 0) + '%');
     return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${mxc(hv)}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
   const btn = (attr, k, t, cur) => `<button data-${attr}="${k}" class="${k === cur ? 'pri' : ''}">${t}</button>`;
   viewEl().innerHTML = `<div class="bar" style="margin-bottom:8px"><h2 style="margin:0">${MXMODE === 'steps' ? 'Steps' : 'Item-wise'} matrix · by ${gn[MXGROUP]} · ${list.length} locations · ${MXDATA.A.length} activities</h2><span class="sp"></span>
@@ -738,7 +738,7 @@ function drawMatrix() {
    ${g.top ? `<tr>${g.groups.map(gr => `<th colspan="${gr.cols.length}" class="${gr.cls}">${esc(gr.label)}</th>`).join('')}</tr>` : ''}
    <tr>${g.groups.map(gr => gr.cols.map(c => `<th class="${c.cls || ''}">${esc(c.h)}</th>`).join('')).join('')}</tr></thead><tbody>
    ${g.rows.map((r, ri) => `<tr${ri && r.key !== g.rows[ri - 1].key ? ' class="brk"' : ''}>${r.lead.map((x, i) => `<td class="l${i + 1}">${esc(x)}</td>`).join('')}${g.groups.map((gr, gi) => gr.cols.map((c, ci) => cell(r.cells[gi][ci], c.cls)).join('')).join('')}</tr>`).join('')}
-   </tbody><tfoot><tr><td class="l1"><b>${D ? 'Range' : C || Q ? 'Total' : 'Average'}</b></td><td class="l2"><b>${MXGROUP === 'flat' ? '' : fmt(g.rows.reduce((t, r) => t + (Number(r.lead[1]) || 0), 0), 0)}</b></td>${g.groups.map((gr, gi) => gr.cols.map((c, ci) => { let t = ''; if (D) { const cs = g.rows.map(r => r.cells[gi][ci]), ds = cs.map(x => x.ds).filter(Boolean).sort()[0], all = cs.filter(x => x.dd), dn = all.length && all.every(x => x.dn), df = dn ? cs.map(x => x.df).filter(Boolean).sort().pop() : null; t = ds || df ? `<span class="dt">${dfm(ds) || '…'}</span>${df ? `<span class="dt">${dfm(df)}</span>` : ''}` : ''; } else if (Q) { if (!c.tot) { const qn = g.rows.reduce((x, r) => x + r.cells[gi][ci].qn, 0), qd = g.rows.reduce((x, r) => x + r.cells[gi][ci].qd, 0); t = qd ? qf(qn) + ' / ' + qf(qd) : ''; } } else if (C) { const n = g.rows.reduce((x, r) => x + r.cells[gi][ci].n, 0), d = g.rows.reduce((x, r) => x + r.cells[gi][ci].d, 0); t = d ? n + '/' + d + ' <small class="pcs">' + pc(n, d) + '</small>' : ''; } else { const v = avg(g.rows.map(r => r.cells[gi][ci].v)); t = v == null ? '' : fmt(v, 0); } return `<td class="${c.cls || ''}"><b>${t}</b></td>`; }).join('')).join('')}</tr></tfoot></table></div>`}`;
+   </tbody><tfoot><tr><td class="l1"><b>${D ? 'Range' : C || Q ? 'Total' : 'Average'}</b></td><td class="l2"><b>${MXGROUP === 'flat' ? '' : fmt(g.rows.reduce((t, r) => t + (Number(r.lead[1]) || 0), 0), 0)}</b></td>${g.groups.map((gr, gi) => gr.cols.map((c, ci) => { let t = ''; if (D) { const cs = g.rows.map(r => r.cells[gi][ci]), ds = cs.map(x => x.ds).filter(Boolean).sort()[0], all = cs.filter(x => x.dd), dn = all.length && all.every(x => x.dn), df = dn ? cs.map(x => x.df).filter(Boolean).sort().pop() : null; t = ds || df ? `<span class="dt">${dfm(ds) || '…'}</span>${df ? `<span class="dt">${dfm(df)}</span>` : ''}` : ''; } else if (Q) { if (!c.tot) { const qn = g.rows.reduce((x, r) => x + r.cells[gi][ci].qn, 0), qd = g.rows.reduce((x, r) => x + r.cells[gi][ci].qd, 0); t = qd ? qf(qn) + ' / ' + qf(qd) : ''; } } else if (C) { const n = g.rows.reduce((x, r) => x + r.cells[gi][ci].n, 0), d = g.rows.reduce((x, r) => x + r.cells[gi][ci].d, 0); t = d ? n + '/' + d + ' <small class="pcs">' + pc(n, d) + '</small>' : ''; } else { const v = avg(g.rows.map(r => r.cells[gi][ci].v)); t = v == null ? '' : fmt(v, 0) + '%'; } return `<td class="${c.cls || ''}"><b>${t}</b></td>`; }).join('')).join('')}</tr></tfoot></table></div>`}`;
   $$('[data-mx]').forEach(b => b.onclick = () => { MXMODE = b.dataset.mx; drawMatrix(); });
   $$('[data-mlu]').forEach(b => b.onclick = () => { MXLU = !MXLU; drawMatrix(); });
   $$('[data-mu]').forEach(b => b.onclick = () => { MXUNIT = b.dataset.mu; drawMatrix(); });
