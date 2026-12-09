@@ -120,6 +120,7 @@ async function start(user) {
     PROFILES = Object.fromEntries((pf.data || []).map(x => [x.id, x]));
     META = { projects: projects.data, trades: trades.data, steps: steps.data, locations: locs,
       activities: acts.data.filter(a => canViewTrade(a.item?.trade?.id)).map(a => ({ id: a.id, code: a.code, description: a.description, uom: a.uom, w: Number(a.weight_in_item ?? 1), ord: Number(a.sort_order || 0), trade: a.item?.trade?.name, item: a.item?.code, item_id: a.item?.id })) };
+  setDefaultTrade();
   } catch (e) {
     $('#app').innerHTML = `<div class="login card"><h2>Could not load</h2><div class="err">${esc(errText(e))}</div>
     <p class="mut">If it says a table does not exist, run the SQL files in order (00_reset, 01_schema, 02_seed, 03_marble_quantities).</p><button id="lo">Sign out</button></div>`;
@@ -128,6 +129,12 @@ async function start(user) {
   shell(); loadLA();
 }
 let SETTINGS = {};
+/* Exactly one trade is always selected (keeps every report small). Remembered per browser. */
+function setDefaultTrade() {
+  const ok = META.trades.filter(t => canViewTrade(t.id)).map(t => t.name);
+  const pick = [...F.trade].find(n => ok.includes(n)) || (ok.includes(localStorage.ct_trade) ? localStorage.ct_trade : ok[0]);
+  F.trade.clear(); if (pick) F.trade.add(pick);
+}
 const bulkMax = () => +SETTINGS.bulk_max_steps || 300;
 const isAdmin = () => PROFILE.role === 'admin';
 const canViewTrade = id => isAdmin() || !!(MYTRADES[id] && (MYTRADES[id].can_view || MYTRADES[id].can_edit || MYTRADES[id].can_approve));
@@ -244,7 +251,7 @@ function renderFilters() {
   ${FILTERS.map(f => `<div class="ms" data-k="${f.k}"><button class="${F[f.k].size ? 'act' : ''}">${f.label}${F[f.k].size ? ' (' + F[f.k].size + ')' : ''} ▾</button></div>`).join('')}
   <input id="fresp" placeholder="Responsible contains…" style="max-width:190px" value="${esc(RESP)}"></div></div>`;
   $('#ftog').onclick = () => $('#fbox').classList.toggle('open');
-  $('#fclr').onclick = () => { FILTERS.forEach(f => F[f.k].clear()); READY = false; RESP = ''; renderFilters(); changed(); };
+  $('#fclr').onclick = () => { FILTERS.forEach(f => F[f.k].clear()); setDefaultTrade(); READY = false; RESP = ''; renderFilters(); changed(); };
   $('#fresp').oninput = e => { RESP = e.target.value; changed(400); };
   $$('.ms').forEach(el => el.firstElementChild.onclick = ev => { ev.stopPropagation(); openPanel(el); });
   if (!$('#ftog').offsetParent) { /* desktop: hide toggle */ }
@@ -255,14 +262,15 @@ function openPanel(el) {
   const had = $('.panel', el); $$('.panel').forEach(p => p.remove()); if (had) return;
   const k = el.dataset.k, opts = options(k), set = F[k];
   const p = document.createElement('div'); p.className = 'panel'; p.onclick = e => e.stopPropagation();
-  p.innerHTML = `<div class="top"><input placeholder="Search…"><button data-a="all">All</button><button data-a="none">Clear</button></div><div class="list"></div>`;
+  const one = k === 'trade';   // trade = pick exactly one
+  p.innerHTML = `<div class="top"><input placeholder="Search…">${one ? '' : '<button data-a="all">All</button><button data-a="none">Clear</button>'}</div><div class="list"></div>`;
   const list = $('.list', p);
   const draw = () => {
     const q = $('input', p).value.toLowerCase();
-    list.innerHTML = opts.filter(o => o.t.toLowerCase().includes(q)).map(o => `<label><input type="checkbox" value="${esc(o.v)}" ${set.has(o.v) ? 'checked' : ''}>${esc(o.t)}</label>`).join('') || '<div class="mut" style="padding:10px">No options</div>';
+    list.innerHTML = opts.filter(o => o.t.toLowerCase().includes(q)).map(o => `<label><input type="${one ? 'radio' : 'checkbox'}" name="pick" value="${esc(o.v)}" ${set.has(o.v) ? 'checked' : ''}>${esc(o.t)}</label>`).join('') || '<div class="mut" style="padding:10px">No options</div>';
   };
   draw(); $('input', p).oninput = draw;
-  list.onchange = e => { e.target.checked ? set.add(e.target.value) : set.delete(e.target.value); updBtn(); };
+  list.onchange = e => { if (one) { set.clear(); set.add(e.target.value); localStorage.ct_trade = e.target.value; $$('.panel').forEach(x => x.remove()); } else e.target.checked ? set.add(e.target.value) : set.delete(e.target.value); updBtn(); };
   p.onclick = e => {
     e.stopPropagation(); const a = e.target.dataset.a; if (!a) return;
     const q = $('input', p).value.toLowerCase();
