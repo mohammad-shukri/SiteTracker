@@ -176,7 +176,7 @@ async function setupPush() {
   };
 }
 function setTab(t) {
-  TAB = t; if (t === 'matrix') MXGO = FIRST; FIRST = false; $$('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  document.body.style.overflow = ''; TAB = t; if (t === 'matrix') MXGO = FIRST; FIRST = false; $$('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('#fb').classList.toggle('hide', t === 'io' || t === 'setup');
   refresh();
 }
@@ -257,7 +257,7 @@ function renderFilters() {
   if (!$('#ftog').offsetParent) { /* desktop: hide toggle */ }
 }
 const style = document.createElement('style'); style.textContent = '.mobonly{display:none}@media(max-width:760px){.mobonly{display:inline-block}}'; document.head.appendChild(style);
-function changed(delay = 0) { SEL.clear(); PG = 0; if (TAB === 'matrix') MXGO = false; refresh(delay); }
+function changed(delay = 0) { SEL.clear(); PG = 0; MXCF = {}; if (TAB === 'matrix') MXGO = false; refresh(delay); }
 function openPanel(el) {
   const had = $('.panel', el); $$('.panel').forEach(p => p.remove()); if (had) return;
   const k = el.dataset.k, opts = options(k), set = F[k];
@@ -637,7 +637,17 @@ function openBulk() {
 let MXLU = true, MXROWS = [], MXDATA = null, MXMODE = 'steps', MXCAP = false, MXGO = false;   // MXGO: the report is loaded only after the Show button is pressed
 const actW = code => META.activities.find(a => a.code === code)?.w ?? 1;   // weight of the activity inside its item (Setup → Activity weights)
 const wavg = pairs => { let s = 0, w = 0; for (const [v, x] of pairs) if (v != null) { s += v * x; w += x; } return w ? s / w : null; };
+/* One scrollbar only: the matrix table fills the rest of the screen and scrolls inside itself; the page does not scroll (unless the screen is too small for that) */
+function fitMatrix() {
+  const w = $('.mxw'); if (TAB !== 'matrix' || !w) { document.body.style.overflow = ''; return; }
+  w.style.maxHeight = 'none'; w.style.height = '';
+  const pad = window.innerWidth <= 760 ? 72 : 14, top = w.getBoundingClientRect().top + window.scrollY, h = window.innerHeight - top - pad;
+  if (h >= 260) { window.scrollTo(0, 0); w.style.height = h + 'px'; document.body.style.overflow = 'hidden'; }
+  else { w.style.height = '70vh'; document.body.style.overflow = ''; }
+}
+window.addEventListener('resize', () => { if (TAB === 'matrix') fitMatrix(); });
 async function renderMatrix() {
+  document.body.style.overflow = '';
   if (!MXGO) {
     viewEl().innerHTML = `<div class="card"><h3 style="margin-top:0">Matrix report</h3><p class="mut">Choose the filters above (a project at least is recommended), then press <b>Show</b>. The report is not loaded until you do.</p><button class="pri" id="mxshow">Show</button></div>`;
     $('#mxshow').onclick = () => { MXGO = true; renderMatrix(); }; return;
@@ -674,7 +684,20 @@ async function renderMatrix() {
     if (lr.length >= 30000) toast('Too many rows for one report: only the first 30,000 flat-activities are used. Narrow the filters.', 7000);
   } catch (e) { failView(e); }
 }
-let MXGROUP = 'project', MXUNIT = 'pct', MXPD = true, PRED = null;   // MXPD: highlight steps that are behind their predecessor
+let MXGROUP = 'project', MXUNIT = 'pct', MXPD = true, PRED = null, MXCF = {};   // MXCF: column filters  'activity|step' -> Set of statuses
+const CFS = [['done', 'Complete (100%)', '#7fd88a'], ['part', 'Started (1–99%)', '#ffe08a'], ['zero', 'Not started (0)', '#f8c9c9'], ['none', 'No such work', '#f3f4f6'], ['behind', 'Behind predecessor', '#b42318']];
+const cellStat = c => { const a = [c.v == null ? 'none' : c.v <= 0 ? 'zero' : c.v >= 99.999 ? 'done' : 'part']; if (c.bh) a.push('behind'); return a; };
+function openCF(btn) {
+  $$('.cfp').forEach(x => x.remove());
+  const key = btn.dataset.cf, set = MXCF[key] ||= new Set(), r = btn.getBoundingClientRect(), d = document.createElement('div');
+  d.className = 'cfp'; d.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 240)) + 'px'; d.style.top = (r.bottom + 4) + 'px';
+  d.innerHTML = `<div class="t">${esc(key.replace('|', ' · '))}</div>${CFS.map(([k, t, c]) => `<label><input type="checkbox" value="${k}" ${set.has(k) ? 'checked' : ''}><span class="lg" style="background:${c}"></span>${t}</label>`).join('')}<div class="bar" style="margin-top:6px"><button data-a="clr">Clear</button></div>`;
+  const redraw = () => { drawMatrix(); const nb = $(`[data-cf="${CSS.escape(key)}"]`); nb && openCF(nb); };
+  d.onchange = e => { e.target.checked ? set.add(e.target.value) : set.delete(e.target.value); redraw(); };
+  d.onclick = e => { e.stopPropagation(); if (e.target.dataset.a === 'clr') { set.clear(); redraw(); } };
+  document.body.appendChild(d);
+}
+document.addEventListener('click', () => $$('.cfp').forEach(x => x.remove()));   // MXPD: highlight steps that are behind their predecessor
 /* predecessor links by activity code -> step code -> [predecessor step codes] */
 async function loadPred() {
   try {
@@ -724,7 +747,7 @@ function buildGrid() {
       if (u.flats.length === 1 && MXGROUP === 'flat') { const x = u.flats[0].cells[g.code + '|' + c.step]; return x ? { v: Number(x.pct), id: x.id, locked: x.locked, ...dd, ...cnt(u.flats, gs), ...qsum(u.flats, gs, g.code) } : { v: null, n: 0, d: 0, qn: 0, qd: 0, ...dd }; }
       return { ...dd, ...cnt(u.flats, gs), ...qsum(u.flats, gs, g.code), v: wq(u.flats, f => { const x = f.cells[g.code + '|' + c.step]; return x ? Number(x.pct) : null; }, g.code) };
     })) }));
-    if (MXPD && PRED) rws.forEach((r, ri) => r.cells.forEach((cs, gi) => cs.forEach((cell, ci) => {
+    if (PRED) rws.forEach((r, ri) => r.cells.forEach((cs, gi) => cs.forEach((cell, ci) => {
       const g = groups[gi], pc = (PRED[g.code] || {})[g.cols[ci].step]; if (!pc || cell.v == null) return;
       /* the predecessor is read from the data itself, so it counts even when its column is hidden by the Step filter */
       if (pc.some(sc => { const pv = wq(units[ri].flats, f => { const x = f.cells[g.code + '|' + sc]; return x ? Number(x.pct) : null; }, g.code); return pv != null && pv - cell.v > 0.05; })) cell.bh = true;
@@ -740,29 +763,38 @@ function buildGrid() {
 }
 const C0 = () => MXUNIT === 'count';
 function drawMatrix() {
+  const oldw = $('.mxw'), sl = oldw ? oldw.scrollLeft : 0, st = oldw ? oldw.scrollTop : 0;   // keep the scroll position when the report is redrawn
   const { list } = MXDATA, g = buildGrid(), ncols = g.groups.reduce((t, x) => t + x.cols.length, 0), R = g.top ? 3 : 2;
+  const nAll = g.rows.length, cfAct = g.top ? Object.entries(MXCF).filter(([, v]) => v.size) : [];
+  if (cfAct.length) {   // Excel-style column filters: a row stays when every filtered column matches one of its ticked statuses
+    const idx = {}; g.groups.forEach((gr, gi) => gr.cols.forEach((c, ci) => { idx[gr.code + '|' + c.step] = [gi, ci]; }));
+    g.rows = g.rows.filter(r => cfAct.every(([k, set]) => { const q = idx[k]; return !q || cellStat(r.cells[q[0]][q[1]]).some(x => set.has(x)); }));
+  }
   const gn = { flat: 'location', level: 'level', tower: 'tower', project: 'project' };
   const note = MXUNIT === 'dates' ? 'Each cell shows the earliest start date and, below it, the latest finish date. The finish date is the latest finish entered so far; for a level / tower / project it is shown in italics until every location that has the work is 100% complete (green). Yellow = started, not yet complete, red = not started. Dates are the actual dates entered on the steps.' + (MXGROUP === 'flat' ? ' Tap a cell to open it.' : '') : MXUNIT === 'qty' ? 'Each cell shows completed quantity / total quantity in the unit of the activity (shown in the heading). Completed quantity = quantity × the step\'s %. Item % columns are blank here because units differ between activities.' + (MXGROUP === 'flat' ? ' Tap a cell to open it.' : '') : C0() ? 'Each cell shows completed locations / locations that have the work. A location counts as completed when the step (or, in Item-wise, the whole activity or item) is at 100%.' + (MXGROUP === 'flat' ? ' Tap a cell to open it.' : '') : (MXMODE === 'steps' ? 'Each cell is the Completion % of a step; items are shown above their activities.' : 'Each cell is the progress of an activity; "Item %" combines the activities of the item using the weights set in Setup.')
     + (C0() ? '' : MXGROUP === 'flat' ? ' Tap a cell to open it.' : ' Each row summarises its locations: quantity-weighted average of the locations\' progress (bigger quantities count more).');
   const avg = arr => { const v = arr.filter(x => x != null); return v.length ? v.reduce((t, x) => t + x, 0) / v.length : null; };
   const pc = (n, d) => d ? Math.round(n / d * 100) + '%' : '', C = MXUNIT === 'count', D = MXUNIT === 'dates', Q = MXUNIT === 'qty', dfm = x => x ? new Date(x + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-') : '', qf = x => fmt(x, Math.abs(x) >= 100 ? 0 : 1);
-  const cell = (c, cls) => { if (D) return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${c.bh ? '#b42318' : c.dn ? MXC.done : c.ds ? MXC.part : c.dd ? MXC.zero : MXC.none}${c.bh ? ';color:#fff' : ''}">${c.ds || c.df ? `<span class="dt">${dfm(c.ds) || '…'}</span>${c.df ? `<span class="dt${c.dn ? '' : ' prt'}"${c.dn ? '' : ' title="Latest finish so far – not every location is complete yet"'}>${dfm(c.df)}</span>` : ''}` : ''}</td>`;
+  const cell = (c, cls) => { if (D) return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${MXPD && c.bh ? '#b42318' : c.dn ? MXC.done : c.ds ? MXC.part : c.dd ? MXC.zero : MXC.none}${MXPD && c.bh ? ';color:#fff' : ''}">${c.ds || c.df ? `<span class="dt">${dfm(c.ds) || '…'}</span>${c.df ? `<span class="dt${c.dn ? '' : ' prt'}"${c.dn ? '' : ' title="Latest finish so far – not every location is complete yet"'}>${dfm(c.df)}</span>` : ''}` : ''}</td>`;
     const hv = C ? (c.d ? c.n / c.d * 100 : null) : Q ? (c.tot ? null : c.qd ? c.qn / c.qd * 100 : null) : c.v, t = C ? (c.d ? c.n + '/' + c.d + ' <small class="pcs">' + pc(c.n, c.d) + '</small>' : '') : Q ? (c.tot || !c.qd ? '' : qf(c.qn) + ' / ' + qf(c.qd)) : (c.v == null ? '' : fmt(c.v, 0) + '%');
-    return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${c.bh ? '#b42318' : mxc(hv)}${c.bh ? ';color:#fff' : ''}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
+    return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${MXPD && c.bh ? '#b42318' : mxc(hv)}${MXPD && c.bh ? ';color:#fff' : ''}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
   const btn = (attr, k, t, cur) => `<button data-${attr}="${k}" class="${k === cur ? 'pri' : ''}">${t}</button>`;
   viewEl().innerHTML = `<div class="bar" style="margin-bottom:8px"><h2 style="margin:0">${MXMODE === 'steps' ? 'Steps' : 'Item-wise'} matrix · by ${gn[MXGROUP]} · ${list.length} locations · ${MXDATA.A.length} activities</h2><span class="sp"></span>
    <span class="mut">View</span>${btn('mx', 'steps', 'Steps', MXMODE)}${btn('mx', 'items', 'Item-wise', MXMODE)}
    <span class="mut" style="margin-left:8px">Show</span>${btn('mu', 'pct', 'Progress %', MXUNIT)}${btn('mu', 'count', 'Completed locations', MXUNIT)}${btn('mu', 'qty', 'Quantity', MXUNIT)}${btn('mu', 'dates', 'Dates', MXUNIT)}<button data-mlu="1" class="${MXLU ? 'pri' : ''}" title="Show the date each cell was last updated">Last update</button>${MXMODE === 'steps' ? `<button data-mpd="1" class="${MXPD ? 'pri' : ''}" title="Dark red = this step is behind its predecessor">Behind predecessor</button>` : ''}
    <span class="mut" style="margin-left:8px">Group by</span>${btn('mg', 'flat', 'Location', MXGROUP)}${btn('mg', 'level', 'Level', MXGROUP)}${btn('mg', 'tower', 'Tower', MXGROUP)}${btn('mg', 'project', 'Project', MXGROUP)}
-   <button id="mxpdf">Export PDF</button><button id="mxxl">Export Excel</button><button id="mxcsv">Export CSV</button></div>
+   ${cfAct.length ? `<span class="mut">Showing ${g.rows.length} of ${nAll} rows</span><button id="cfclr">Clear column filters</button>` : ''}<button id="mxpdf">Export PDF</button><button id="mxxl">Export Excel</button><button id="mxcsv">Export CSV</button></div>
    ${MXCAP ? '<div class="warnmsg">Too many rows for one report: only the first 30,000 flat-activities are shown. Narrow the filters.</div>' : ''}
    <p class="mut"><span class="lg" style="background:${MXC.zero}"></span> Not started (0) &nbsp; <span class="lg" style="background:${MXC.part}"></span> Started (1–99%) &nbsp; <span class="lg" style="background:${MXC.done}"></span> Complete (100%) &nbsp; <span class="lg" style="background:${MXC.none}"></span> No such work${MXPD && MXMODE === 'steps' ? ' &nbsp; <span class="lg" style="background:#b42318"></span> Behind its predecessor (predecessor % is higher)' : ''}<br>${note} Use the filters above to narrow it. Headings and the first columns stay in view while you scroll.</p>
    ${!list.length || !ncols ? '<div class="card">No data for these filters.</div>' : `<div class="tw mxw"><table class="mx"><thead>
    <tr>${g.lead.map((h, i) => `<th rowspan="${R}" class="l${i + 1}">${esc(h)}</th>`).join('')}${g.top ? g.top.map(t => `<th colspan="${t.span}" class="${t.cls} grp">${esc(t.label)}</th>`).join('') : g.groups.map(gr => `<th colspan="${gr.cols.length}" class="${gr.cls} grp">${esc(gr.label)}</th>`).join('')}</tr>
    ${g.top ? `<tr>${g.groups.map(gr => `<th colspan="${gr.cols.length}" class="${gr.cls}">${esc(gr.label)}</th>`).join('')}</tr>` : ''}
-   <tr>${g.groups.map(gr => gr.cols.map(c => `<th class="${c.cls || ''}">${esc(c.h)}</th>`).join('')).join('')}</tr></thead><tbody>
+   <tr>${g.groups.map(gr => gr.cols.map(c => `<th class="${c.cls || ''}">${esc(c.h)}${c.step ? `<button class="cf${MXCF[gr.code + '|' + c.step]?.size ? ' on' : ''}" data-cf="${esc(gr.code + '|' + c.step)}" title="Filter this column">▾</button>` : ''}</th>`).join('')).join('')}</tr></thead><tbody>
    ${g.rows.map((r, ri) => `<tr${ri && r.key !== g.rows[ri - 1].key ? ' class="brk"' : ''}>${r.lead.map((x, i) => `<td class="l${i + 1}">${esc(x)}</td>`).join('')}${g.groups.map((gr, gi) => gr.cols.map((c, ci) => cell(r.cells[gi][ci], c.cls)).join('')).join('')}</tr>`).join('')}
    </tbody><tfoot><tr><td class="l1"><b>${D ? 'Range' : C || Q ? 'Total' : 'Average'}</b></td><td class="l2"><b>${MXGROUP === 'flat' ? '' : fmt(g.rows.reduce((t, r) => t + (Number(r.lead[1]) || 0), 0), 0)}</b></td>${g.groups.map((gr, gi) => gr.cols.map((c, ci) => { let t = ''; if (D) { const cs = g.rows.map(r => r.cells[gi][ci]), ds = cs.map(x => x.ds).filter(Boolean).sort()[0], all = cs.filter(x => x.dd), dn = all.length && all.every(x => x.dn), df = cs.map(x => x.df).filter(Boolean).sort().pop() || null; t = ds || df ? `<span class="dt">${dfm(ds) || '…'}</span>${df ? `<span class="dt">${dfm(df)}</span>` : ''}` : ''; } else if (Q) { if (!c.tot) { const qn = g.rows.reduce((x, r) => x + r.cells[gi][ci].qn, 0), qd = g.rows.reduce((x, r) => x + r.cells[gi][ci].qd, 0); t = qd ? qf(qn) + ' / ' + qf(qd) : ''; } } else if (C) { const n = g.rows.reduce((x, r) => x + r.cells[gi][ci].n, 0), d = g.rows.reduce((x, r) => x + r.cells[gi][ci].d, 0); t = d ? n + '/' + d + ' <small class="pcs">' + pc(n, d) + '</small>' : ''; } else { const v = avg(g.rows.map(r => r.cells[gi][ci].v)); t = v == null ? '' : fmt(v, 0) + '%'; } return `<td class="${c.cls || ''}"><b>${t}</b></td>`; }).join('')).join('')}</tr></tfoot></table></div>`}`;
+  fitMatrix(); { const w = $('.mxw'); if (w) { w.scrollLeft = sl; w.scrollTop = st; } }
+  $$('[data-cf]').forEach(b => b.onclick = e => { e.stopPropagation(); openCF(b); });
+  $('#cfclr') && ($('#cfclr').onclick = () => { MXCF = {}; drawMatrix(); });
   $$('[data-mx]').forEach(b => b.onclick = () => { MXMODE = b.dataset.mx; drawMatrix(); });
   $$('[data-mlu]').forEach(b => b.onclick = () => { MXLU = !MXLU; drawMatrix(); });
   $$('[data-mpd]').forEach(b => b.onclick = () => { MXPD = !MXPD; drawMatrix(); });
@@ -786,7 +818,7 @@ function drawMatrix() {
       body{font-family:Arial,Helvetica,sans-serif;margin:0;color:#1c2733}h2{font-size:15px;margin:0 0 4px}.sub{font-size:10px;margin:0 0 6px;color:#444}
       table{border-collapse:collapse;font-size:9px}td,th{border:1px solid #c9ced6;padding:2px 4px;text-align:center;white-space:nowrap}
       th{background:#eaf1fb;font-weight:bold}thead{display:table-header-group}tr{page-break-inside:avoid}td.l1,td.l2,th.l1,th.l2{text-align:left}
-      .gi{border-left:2px solid #1c2733}.ga{border-left:1px solid #666}tr.brk td{border-top:2px solid #1c2733}.dt{display:block;line-height:1.2}small{font-size:8px}
+      .gi{border-left:2px solid #1c2733}.ga{border-left:1px solid #666}tr.brk td{border-top:2px solid #1c2733}.dt{display:block;line-height:1.2}small{font-size:8px}.cf{display:none}
     </style></head><body><h2>${esc(title)}</h2><p class="sub">${lg}${fl ? '<br>Filters: ' + esc(fl) : ''}</p>${tbl.outerHTML}</body></html>`);
     w.document.close(); w.focus(); setTimeout(() => w.print(), 400);   // choose "Save as PDF" in the print dialog
   };

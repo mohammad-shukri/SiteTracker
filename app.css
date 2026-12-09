@@ -112,3 +112,13 @@ dialog form,dialog .dlg{padding:16px;max-height:92vh;overflow:auto}
 @media (min-width:761px){table.cards td.full{}}
 
 .dt.prt{font-style:italic;opacity:.85}
+
+.tw{overscroll-behavior:contain}
+
+.mx th .cf{min-height:0;padding:0 5px;margin-left:5px;font-size:11px;line-height:17px;border-radius:4px;border:1px solid transparent;background:transparent;cursor:pointer}
+.mx th .cf:hover{border-color:var(--line);background:#fff}
+.mx th .cf.on{background:var(--pri);color:#fff}
+.cfp{position:fixed;z-index:60;width:230px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px}
+.cfp .t{font-weight:700;padding:2px 4px 6px}
+.cfp label{display:flex;gap:8px;align-items:center;margin:0;padding:6px 4px;font-size:13px;color:var(--ink);cursor:pointer}
+.cfp label:hover{background:var(--pri2)}
