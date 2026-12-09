@@ -644,6 +644,7 @@ async function renderMatrix() {
   }
   viewEl().innerHTML = '<p class="mut">Loading…</p>';
   try {
+    if (!PRED) await loadPred();
     const lr = await fetchByIdRange(a => applyF(sb.from('v_matrix').select('*'), 'v_matrix'), 30000);
     MXCAP = lr.length >= 30000;
     const rows = lr.flatMap(r => (r.steps || []).map(x => ({ id: x.id, la_id: r.la_id, plot_name: r.plot_name, building: r.building, level: r.level, location: r.location, unit_type: r.unit_type, activity: r.activity, uom: r.uom, total_qty: r.total_qty, step_code: x.code, step_order: x.ord, pct: x.pct, weight: x.w, locked: x.locked, start_date: x.sd, finish_date: x.fd, ud: x.ud, trade_id: r.trade_id, trade: r.trade })));
@@ -673,7 +674,17 @@ async function renderMatrix() {
     if (lr.length >= 30000) toast('Too many rows for one report: only the first 30,000 flat-activities are used. Narrow the filters.', 7000);
   } catch (e) { failView(e); }
 }
-let MXGROUP = 'project', MXUNIT = 'pct';
+let MXGROUP = 'project', MXUNIT = 'pct', MXPD = true, PRED = null;   // MXPD: highlight steps that are behind their predecessor
+/* predecessor links by activity code -> step code -> [predecessor step codes] */
+async function loadPred() {
+  try {
+    const [as, pr] = await Promise.all([sb.from('activity_steps').select('id,activity_id,step:steps(code)'), sb.from('activity_step_predecessors').select('activity_step_id,predecessor_id')]);
+    if (as.error) throw as.error; if (pr.error) throw pr.error;
+    const code = {}, act = {}; as.data.forEach(x => { code[x.id] = x.step.code; act[x.id] = x.activity_id; });
+    const aCode = Object.fromEntries(META.activities.map(a => [a.id, a.code]));
+    PRED = {}; pr.data.forEach(p => { const ac = aCode[act[p.activity_step_id]]; if (!ac) return; ((PRED[ac] ||= {})[code[p.activity_step_id]] ||= []).push(code[p.predecessor_id]); });
+  } catch (e) { PRED = {}; }
+}
 const qsum = (flats, get, code) => { let qn = 0, qd = 0; flats.forEach(f => { const v = get(f); if (v == null) return; const q = f.qty[code] || 0; qd += q; qn += q * v / 100; }); return { qn, qd }; };   // completed quantity / total quantity
 const cnt = (flats, get) => { let n = 0, d = 0; flats.forEach(f => { const v = get(f); if (v == null) return; d++; if (v >= 99.999) n++; }); return { n, d }; };   // completed locations / locations that have the work
 const BORDER_ITEM = 'gi', BORDER_ACT = 'ga';
@@ -713,6 +724,10 @@ function buildGrid() {
       if (u.flats.length === 1 && MXGROUP === 'flat') { const x = u.flats[0].cells[g.code + '|' + c.step]; return x ? { v: Number(x.pct), id: x.id, locked: x.locked, ...dd, ...cnt(u.flats, gs), ...qsum(u.flats, gs, g.code) } : { v: null, n: 0, d: 0, qn: 0, qd: 0, ...dd }; }
       return { ...dd, ...cnt(u.flats, gs), ...qsum(u.flats, gs, g.code), v: wq(u.flats, f => { const x = f.cells[g.code + '|' + c.step]; return x ? Number(x.pct) : null; }, g.code) };
     })) }));
+    if (MXPD && MXUNIT === 'pct' && PRED) rws.forEach(r => r.cells.forEach((cs, gi) => cs.forEach((cell, ci) => {
+      const g = groups[gi], pc = (PRED[g.code] || {})[g.cols[ci].step]; if (!pc || cell.v == null) return;
+      if (pc.some(sc => { const j = g.cols.findIndex(k => k.step === sc), pv = j >= 0 ? r.cells[gi][j].v : null; return pv != null && pv - cell.v > 0.05; })) cell.bh = true;   // predecessor is ahead of this step
+    })));
     return { lead, groups, top, rows: rws, exp: g => g.cols.map(c => (g.item ? g.item + ' ' : '') + g.code + ' ' + c.step) };
   }
   const groups = items.map(g => ({ label: g.item || '–', cls: BORDER_ITEM, cols: [...g.acts.map((a, i) => ({ h: a.code + (MXUNIT === 'qty' ? ' (' + a.uom + ')' : ''), cls: i === 0 ? BORDER_ITEM : BORDER_ACT, code: a.code })), { h: 'Item %', cls: BORDER_ACT + ' tot', tot: true, g }] }));
@@ -732,15 +747,15 @@ function drawMatrix() {
   const pc = (n, d) => d ? Math.round(n / d * 100) + '%' : '', C = MXUNIT === 'count', D = MXUNIT === 'dates', Q = MXUNIT === 'qty', dfm = x => x ? new Date(x + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-') : '', qf = x => fmt(x, Math.abs(x) >= 100 ? 0 : 1);
   const cell = (c, cls) => { if (D) return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${c.dn ? MXC.done : c.ds ? MXC.part : c.dd ? MXC.zero : MXC.none}">${c.ds || c.df ? `<span class="dt">${dfm(c.ds) || '…'}</span>${c.df ? `<span class="dt${c.dn ? '' : ' prt'}"${c.dn ? '' : ' title="Latest finish so far – not every location is complete yet"'}>${dfm(c.df)}</span>` : ''}` : ''}</td>`;
     const hv = C ? (c.d ? c.n / c.d * 100 : null) : Q ? (c.tot ? null : c.qd ? c.qn / c.qd * 100 : null) : c.v, t = C ? (c.d ? c.n + '/' + c.d + ' <small class="pcs">' + pc(c.n, c.d) + '</small>' : '') : Q ? (c.tot || !c.qd ? '' : qf(c.qn) + ' / ' + qf(c.qd)) : (c.v == null ? '' : fmt(c.v, 0) + '%');
-    return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${mxc(hv)}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
+    return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${c.bh ? '#b42318' : mxc(hv)}${c.bh ? ';color:#fff' : ''}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
   const btn = (attr, k, t, cur) => `<button data-${attr}="${k}" class="${k === cur ? 'pri' : ''}">${t}</button>`;
   viewEl().innerHTML = `<div class="bar" style="margin-bottom:8px"><h2 style="margin:0">${MXMODE === 'steps' ? 'Steps' : 'Item-wise'} matrix · by ${gn[MXGROUP]} · ${list.length} locations · ${MXDATA.A.length} activities</h2><span class="sp"></span>
    <span class="mut">View</span>${btn('mx', 'steps', 'Steps', MXMODE)}${btn('mx', 'items', 'Item-wise', MXMODE)}
-   <span class="mut" style="margin-left:8px">Show</span>${btn('mu', 'pct', 'Progress %', MXUNIT)}${btn('mu', 'count', 'Completed locations', MXUNIT)}${btn('mu', 'qty', 'Quantity', MXUNIT)}${btn('mu', 'dates', 'Dates', MXUNIT)}<button data-mlu="1" class="${MXLU ? 'pri' : ''}" title="Show the date each cell was last updated">Last update</button>
+   <span class="mut" style="margin-left:8px">Show</span>${btn('mu', 'pct', 'Progress %', MXUNIT)}${btn('mu', 'count', 'Completed locations', MXUNIT)}${btn('mu', 'qty', 'Quantity', MXUNIT)}${btn('mu', 'dates', 'Dates', MXUNIT)}<button data-mlu="1" class="${MXLU ? 'pri' : ''}" title="Show the date each cell was last updated">Last update</button>${MXMODE === 'steps' && MXUNIT === 'pct' ? `<button data-mpd="1" class="${MXPD ? 'pri' : ''}" title="Dark red = this step is behind its predecessor">Behind predecessor</button>` : ''}
    <span class="mut" style="margin-left:8px">Group by</span>${btn('mg', 'flat', 'Location', MXGROUP)}${btn('mg', 'level', 'Level', MXGROUP)}${btn('mg', 'tower', 'Tower', MXGROUP)}${btn('mg', 'project', 'Project', MXGROUP)}
    <button id="mxpdf">Export PDF</button><button id="mxxl">Export Excel</button><button id="mxcsv">Export CSV</button></div>
    ${MXCAP ? '<div class="warnmsg">Too many rows for one report: only the first 30,000 flat-activities are shown. Narrow the filters.</div>' : ''}
-   <p class="mut"><span class="lg" style="background:${MXC.zero}"></span> Not started (0) &nbsp; <span class="lg" style="background:${MXC.part}"></span> Started (1–99%) &nbsp; <span class="lg" style="background:${MXC.done}"></span> Complete (100%) &nbsp; <span class="lg" style="background:${MXC.none}"></span> No such work<br>${note} Use the filters above to narrow it. Headings and the first columns stay in view while you scroll.</p>
+   <p class="mut"><span class="lg" style="background:${MXC.zero}"></span> Not started (0) &nbsp; <span class="lg" style="background:${MXC.part}"></span> Started (1–99%) &nbsp; <span class="lg" style="background:${MXC.done}"></span> Complete (100%) &nbsp; <span class="lg" style="background:${MXC.none}"></span> No such work${MXPD && MXMODE === 'steps' && MXUNIT === 'pct' ? ' &nbsp; <span class="lg" style="background:#b42318"></span> Behind its predecessor (predecessor % is higher)' : ''}<br>${note} Use the filters above to narrow it. Headings and the first columns stay in view while you scroll.</p>
    ${!list.length || !ncols ? '<div class="card">No data for these filters.</div>' : `<div class="tw mxw"><table class="mx"><thead>
    <tr>${g.lead.map((h, i) => `<th rowspan="${R}" class="l${i + 1}">${esc(h)}</th>`).join('')}${g.top ? g.top.map(t => `<th colspan="${t.span}" class="${t.cls} grp">${esc(t.label)}</th>`).join('') : g.groups.map(gr => `<th colspan="${gr.cols.length}" class="${gr.cls} grp">${esc(gr.label)}</th>`).join('')}</tr>
    ${g.top ? `<tr>${g.groups.map(gr => `<th colspan="${gr.cols.length}" class="${gr.cls}">${esc(gr.label)}</th>`).join('')}</tr>` : ''}
@@ -749,6 +764,7 @@ function drawMatrix() {
    </tbody><tfoot><tr><td class="l1"><b>${D ? 'Range' : C || Q ? 'Total' : 'Average'}</b></td><td class="l2"><b>${MXGROUP === 'flat' ? '' : fmt(g.rows.reduce((t, r) => t + (Number(r.lead[1]) || 0), 0), 0)}</b></td>${g.groups.map((gr, gi) => gr.cols.map((c, ci) => { let t = ''; if (D) { const cs = g.rows.map(r => r.cells[gi][ci]), ds = cs.map(x => x.ds).filter(Boolean).sort()[0], all = cs.filter(x => x.dd), dn = all.length && all.every(x => x.dn), df = cs.map(x => x.df).filter(Boolean).sort().pop() || null; t = ds || df ? `<span class="dt">${dfm(ds) || '…'}</span>${df ? `<span class="dt">${dfm(df)}</span>` : ''}` : ''; } else if (Q) { if (!c.tot) { const qn = g.rows.reduce((x, r) => x + r.cells[gi][ci].qn, 0), qd = g.rows.reduce((x, r) => x + r.cells[gi][ci].qd, 0); t = qd ? qf(qn) + ' / ' + qf(qd) : ''; } } else if (C) { const n = g.rows.reduce((x, r) => x + r.cells[gi][ci].n, 0), d = g.rows.reduce((x, r) => x + r.cells[gi][ci].d, 0); t = d ? n + '/' + d + ' <small class="pcs">' + pc(n, d) + '</small>' : ''; } else { const v = avg(g.rows.map(r => r.cells[gi][ci].v)); t = v == null ? '' : fmt(v, 0) + '%'; } return `<td class="${c.cls || ''}"><b>${t}</b></td>`; }).join('')).join('')}</tr></tfoot></table></div>`}`;
   $$('[data-mx]').forEach(b => b.onclick = () => { MXMODE = b.dataset.mx; drawMatrix(); });
   $$('[data-mlu]').forEach(b => b.onclick = () => { MXLU = !MXLU; drawMatrix(); });
+  $$('[data-mpd]').forEach(b => b.onclick = () => { MXPD = !MXPD; drawMatrix(); });
   $$('[data-mu]').forEach(b => b.onclick = () => { MXUNIT = b.dataset.mu; drawMatrix(); });
   $$('[data-mg]').forEach(b => b.onclick = () => { MXGROUP = b.dataset.mg; drawMatrix(); });
   $$('.mx td.c').forEach(td => td.onclick = () => openEdit(+td.dataset.id));
@@ -762,7 +778,7 @@ function drawMatrix() {
   $('#mxpdf').onclick = () => {
     const tbl = $('table.mx'); if (!tbl) return;
     const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to export the PDF.', 6000);
-    const title = $('h2', viewEl()).textContent + ' · ' + today(), lg = [['Not started (0)', MXC.zero], ['Started (1–99%)', MXC.part], ['Complete (100%)', MXC.done], ['No such work', MXC.none]].map(x => `<span style="display:inline-block;width:12px;height:12px;background:${x[1]};border:1px solid #999;vertical-align:middle"></span> ${x[0]}&nbsp;&nbsp;`).join('');
+    const title = $('h2', viewEl()).textContent + ' · ' + today(), lg = [['Not started (0)', MXC.zero], ['Started (1–99%)', MXC.part], ['Complete (100%)', MXC.done], ['No such work', MXC.none]].concat(MXPD && MXMODE === 'steps' && MXUNIT === 'pct' ? [['Behind its predecessor', '#b42318']] : []).map(x => `<span style="display:inline-block;width:12px;height:12px;background:${x[1]};border:1px solid #999;vertical-align:middle"></span> ${x[0]}&nbsp;&nbsp;`).join('');
     const fl = [...document.querySelectorAll('#filters .chip, .filters .chip')].map(x => x.textContent.trim()).filter(Boolean).join(' | ');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
       @page{size:A3 landscape;margin:8mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
