@@ -110,3 +110,5 @@ dialog form,dialog .dlg{padding:16px;max-height:92vh;overflow:auto}
  button,input,select{min-height:42px}
 }
 @media (min-width:761px){table.cards td.full{}}
+
+.dt.prt{font-style:italic;opacity:.85}
