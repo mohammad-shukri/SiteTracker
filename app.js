@@ -634,7 +634,7 @@ function openBulk() {
 }
 
 /* ================= matrix (all activities x steps) ================= */
-let MXLU = true, MXROWS = [], MXDATA = null, MXMODE = 'steps', MXCAP = false, MXGO = false;   // MXGO: the report is loaded only after the Show button is pressed
+let MXLU = true, MXLF = true, MXROWS = [], MXDATA = null, MXMODE = 'steps', MXCAP = false, MXGO = false;   // MXGO: the report is loaded only after the Show button is pressed
 const actW = code => META.activities.find(a => a.code === code)?.w ?? 1;   // weight of the activity inside its item (Setup → Activity weights)
 const wavg = pairs => { let s = 0, w = 0; for (const [v, x] of pairs) if (v != null) { s += v * x; w += x; } return w ? s / w : null; };
 /* One scrollbar only: the matrix table fills the rest of the screen and scrolls inside itself; the page does not scroll (unless the screen is too small for that) */
@@ -777,11 +777,11 @@ function drawMatrix() {
   const pc = (n, d) => d ? Math.round(n / d * 100) + '%' : '', C = MXUNIT === 'count', D = MXUNIT === 'dates', Q = MXUNIT === 'qty', dfm = x => x ? new Date(x + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-') : '', qf = x => fmt(x, Math.abs(x) >= 100 ? 0 : 1);
   const cell = (c, cls) => { if (D) return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${MXPD && c.bh ? '#b42318' : c.dn ? MXC.done : c.ds ? MXC.part : c.dd ? MXC.zero : MXC.none}${MXPD && c.bh ? ';color:#fff' : ''}">${c.ds || c.df ? `<span class="dt">${dfm(c.ds) || '…'}</span>${c.df ? `<span class="dt${c.dn ? '' : ' prt'}"${c.dn ? '' : ' title="Latest finish so far – not every location is complete yet"'}>${dfm(c.df)}</span>` : ''}` : ''}</td>`;
     const hv = C ? (c.d ? c.n / c.d * 100 : null) : Q ? (c.tot ? null : c.qd ? c.qn / c.qd * 100 : null) : c.v, t = C ? (c.d ? c.n + '/' + c.d + ' <small class="pcs">' + pc(c.n, c.d) + '</small>' : '') : Q ? (c.tot || !c.qd ? '' : qf(c.qn) + ' / ' + qf(c.qd)) : (c.v == null ? '' : fmt(c.v, 0) + '%');
-    return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${MXPD && c.bh ? '#b42318' : mxc(hv)}${MXPD && c.bh ? ';color:#fff' : ''}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
+    return `<td class="${cls || ''}${c.id ? ' c' : ''}${c.tot ? ' tot' : ''}" ${c.id ? `data-id="${c.id}"` : ''} style="background:${MXPD && c.bh ? '#b42318' : mxc(hv)}${MXPD && c.bh ? ';color:#fff' : ''}">${t === '' ? '' : (c.tot ? '<b>' + t + '</b>' : t) + (c.locked && !C ? '🔒' : '') + (MXLF && c.df ? `<span class="dt lf${c.dn ? '' : ' prt'}" title="${c.dn ? 'Finish date' : 'Latest finish so far – not every location is complete yet'}">${dfm(c.df)}</span>` : '') + (MXLU && c.lu ? `<span class="dt lu" title="Last update">${dfm(c.lu)}</span>` : '')}</td>`; };
   const btn = (attr, k, t, cur) => `<button data-${attr}="${k}" class="${k === cur ? 'pri' : ''}">${t}</button>`;
   viewEl().innerHTML = `<div class="bar" style="margin-bottom:8px"><h2 style="margin:0">${MXMODE === 'steps' ? 'Steps' : 'Item-wise'} matrix · by ${gn[MXGROUP]} · ${list.length} locations · ${MXDATA.A.length} activities</h2><span class="sp"></span>
    <span class="mut">View</span>${btn('mx', 'steps', 'Steps', MXMODE)}${btn('mx', 'items', 'Item-wise', MXMODE)}
-   <span class="mut" style="margin-left:8px">Show</span>${btn('mu', 'pct', 'Progress %', MXUNIT)}${btn('mu', 'count', 'Completed locations', MXUNIT)}${btn('mu', 'qty', 'Quantity', MXUNIT)}${btn('mu', 'dates', 'Dates', MXUNIT)}<button data-mlu="1" class="${MXLU ? 'pri' : ''}" title="Show the date each cell was last updated">Last update</button>${MXMODE === 'steps' ? `<button data-mpd="1" class="${MXPD ? 'pri' : ''}" title="Dark red = this step is behind its predecessor">Behind predecessor</button>` : ''}
+   <span class="mut" style="margin-left:8px">Show</span>${btn('mu', 'pct', 'Progress %', MXUNIT)}${btn('mu', 'count', 'Completed locations', MXUNIT)}${btn('mu', 'qty', 'Quantity', MXUNIT)}${btn('mu', 'dates', 'Dates', MXUNIT)}<button data-mlu="1" class="${MXLU ? 'pri' : ''}" title="Show the date each cell was last updated">Last update</button><button data-mlf="1" class="${MXLF ? 'pri' : ''}" title="Show the latest finish date under the value (italic = not every location is complete yet)">Finish date</button>${MXMODE === 'steps' ? `<button data-mpd="1" class="${MXPD ? 'pri' : ''}" title="Dark red = this step is behind its predecessor">Behind predecessor</button>` : ''}
    <span class="mut" style="margin-left:8px">Group by</span>${btn('mg', 'flat', 'Location', MXGROUP)}${btn('mg', 'level', 'Level', MXGROUP)}${btn('mg', 'tower', 'Tower', MXGROUP)}${btn('mg', 'project', 'Project', MXGROUP)}
    ${cfAct.length ? `<span class="mut">Showing ${g.rows.length} of ${nAll} rows</span><button id="cfclr">Clear column filters</button>` : ''}<button id="mxpdf">Export PDF</button><button id="mxxl">Export Excel</button><button id="mxcsv">Export CSV</button></div>
    ${MXCAP ? '<div class="warnmsg">Too many rows for one report: only the first 30,000 flat-activities are shown. Narrow the filters.</div>' : ''}
@@ -797,6 +797,7 @@ function drawMatrix() {
   $('#cfclr') && ($('#cfclr').onclick = () => { MXCF = {}; drawMatrix(); });
   $$('[data-mx]').forEach(b => b.onclick = () => { MXMODE = b.dataset.mx; drawMatrix(); });
   $$('[data-mlu]').forEach(b => b.onclick = () => { MXLU = !MXLU; drawMatrix(); });
+  $$('[data-mlf]').forEach(b => b.onclick = () => { MXLF = !MXLF; drawMatrix(); });
   $$('[data-mpd]').forEach(b => b.onclick = () => { MXPD = !MXPD; drawMatrix(); });
   $$('[data-mu]').forEach(b => b.onclick = () => { MXUNIT = b.dataset.mu; drawMatrix(); });
   $$('[data-mg]').forEach(b => b.onclick = () => { MXGROUP = b.dataset.mg; drawMatrix(); });
