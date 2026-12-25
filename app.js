@@ -427,12 +427,16 @@ async function renderDash() {
 /* ================= tracker ================= */
 let PG = 0, ROWS = [], TOTAL = 0; const SEL = new Map();   // id -> {la, ord}
 const TR_COLS = '*';
+let CNTKEY = null;   // filters that TOTAL was counted for
 async function renderTracker() {
+  if (!F.project.size && META.projects.length > 1) { viewEl().innerHTML = '<div class="card">Choose a <b>Project</b> in the filters above to load the tracker.</div>'; return; }
   viewEl().innerHTML = '<p class="mut">Loading…</p>';
   try {
-    const { data, error, count } = await applyF(sb.from('v_tracker').select(TR_COLS, { count: 'exact' }), 'v_tracker')
+    // count the matching rows only when the filters change, not on every page or after every save
+    const key = JSON.stringify([FILTERS.map(f => [...F[f.k]]), RESP]), need = key !== CNTKEY;
+    const { data, error, count } = await applyF(sb.from('v_tracker').select(TR_COLS, need ? { count: 'exact' } : {}), 'v_tracker')
       .order('building').order('level').order('location').order('activity').order('step_order').order('id').range(PG * PAGE, PG * PAGE + PAGE - 1);
-    if (error) throw error; ROWS = data; TOTAL = count || 0; drawTracker();
+    if (error) throw error; ROWS = data; if (need) { TOTAL = count || 0; CNTKEY = key; } drawTracker();
   } catch (e) { failView(e); }
 }
 function drawTracker() {
@@ -486,8 +490,10 @@ function askText(title, label) {
 }
 const DATEF = [['start_date', 'Start date'], ['finish_date', 'Finish date'], ['planned_start_date', 'Planned start'], ['expected_completion_date', 'Expected completion']];
 async function openEdit(id) {
-  let r = ROWS.find(x => x.id === id) || MXROWS.find(x => x.id === id);
-  if (!r) { const q = await sb.from('v_tracker').select('*').eq('id', id).maybeSingle(); r = q.data; }
+  // always read the full row: Matrix rows lack several fields, and saving from them reset actual manhours to 0
+  const q = await sb.from('v_tracker').select('*').eq('id', id).maybeSingle();
+  if (q.error) return toast(errText(q.error), 6000);
+  const r = q.data;
   if (!r) return;
   const edit = canEditTrade(r.trade_id), lockedFull = r.locked, adm = isAdmin();
   const [h, w] = await Promise.all([
